@@ -4,29 +4,27 @@ declare(strict_types=1);
 
 namespace Moox\Connect\Filament\Resources;
 
-use Filament\Forms\Components\Grid;
-use Filament\Forms\Components\KeyValue;
-use Filament\Forms\Components\Section;
+use BackedEnum;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Form;
-use Filament\Resources\Resource;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Moox\Connect\Filament\Resources\ApiLogResource\Pages;
-use Moox\Core\Traits\Base\BaseInResource;
-use Moox\Core\Traits\Simple\SingleSimpleInResource;
+use Moox\Connect\Models\ApiLog;
+use Moox\Core\Entities\Items\Item\BaseItemResource;
 
-class ApiLogResource extends Resource
+class ApiLogResource extends BaseItemResource
 {
-    use BaseInResource, SingleSimpleInResource;
+    protected static ?string $model = ApiLog::class;
 
-    protected static ?string $model = \Moox\Connect\Models\ApiLog::class;
-
-    protected static ?string $navigationIcon = 'heroicon-o-rectangle-stack';
+    protected static BackedEnum|string|null $navigationIcon = 'heroicon-o-rectangle-stack';
 
     public static function getModelLabel(): string
     {
@@ -50,7 +48,7 @@ class ApiLogResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return config('connect.navigation_group');
+        return config('api-log.navigation_group');
     }
 
     public static function getNavigationSort(): ?int
@@ -58,25 +56,30 @@ class ApiLogResource extends Resource
         return config('connect.navigation_sort') + 1;
     }
 
-    public static function form(Form $form): Form
+    public static function form(Schema $form): Schema
     {
-        return $form->schema([
-            Grid::make(2)
+        return $form->components([
+            Grid::make()
                 ->schema([
                     Grid::make()
                         ->schema([
                             Section::make()
                                 ->schema([
                                     TextInput::make('api_connection_id')
-                                        ->label(__('connect::fields.api_connection_name'))
-                                        ->relationship('apiConnection', 'name')->required(),
+                                        ->label(__('connect::fields.api_connection_name')),
                                     TextInput::make('endpoint_id')
                                         ->label(__('connect::fields.api_endpoint_name'))
                                         ->numeric(),
-                                    KeyValue::make('request_data')
-                                        ->label(__('connect::fields.request_data'))->required(),
-                                    KeyValue::make('response_data')
-                                        ->label(__('connect::fields.response_data')),
+                                    Textarea::make('request_data')
+                                        ->label(__('connect::fields.request_data'))
+                                        ->rows(8)
+                                        ->formatStateUsing(fn (mixed $state): string => self::jsonColumn($state, true))
+                                        ->dehydrated(false),
+                                    Textarea::make('response_data')
+                                        ->label(__('connect::fields.response_data'))
+                                        ->rows(8)
+                                        ->formatStateUsing(fn (mixed $state): string => self::jsonColumn($state, true))
+                                        ->dehydrated(false),
                                     TextInput::make('status_code')
                                         ->label(__('connect::fields.status_code'))
                                         ->maxLength(255)->required(),
@@ -84,8 +87,8 @@ class ApiLogResource extends Resource
                                         ->label(__('connect::fields.error_message'))
                                         ->maxLength(255)->nullable(),
                                 ]),
-                        ])
-                        ->columnSpan(['lg' => 2]),
+                        ])->columns(1)
+                        ->columnSpan(2),
                     Grid::make()
                         ->schema([
                             Section::make()
@@ -101,9 +104,11 @@ class ApiLogResource extends Resource
                                         ->required(),
                                 ]),
                         ])
-                        ->columnSpan(['lg' => 1]),
+                        ->columns(1)
+                        ->columnSpan(1),
                 ])
-                ->columns(['lg' => 3]),
+                ->columns(3)
+                ->columnSpanFull(),
         ]);
     }
 
@@ -113,13 +118,21 @@ class ApiLogResource extends Resource
             ->columns([
                 TextColumn::make('apiConnection.name')
                     ->sortable()->label(__('connect::fields.api_connection_name')),
-                TextColumn::make('endpoint_id')
-                    ->numeric(0)->label(__('connect::fields.endpoint_id')),
-                TextColumn::make('trigger')->sortable()->searchable()->toggleable()->label(__('connect::fields.trigger')),
-                TextColumn::make('request_data')->label(__('connect::fields.request_data')),
-                TextColumn::make('response_data')->label(__('connect::fields.response_data')),
                 TextColumn::make('status_code')->label(__('connect::fields.status_code')),
                 TextColumn::make('error_message')->label(__('connect::fields.error_message')),
+                TextColumn::make('endpoint.name')
+                    ->numeric(0)->label(__('connect::fields.endpoint_id')),
+                TextColumn::make('trigger')->sortable()->searchable()->toggleable()->label(__('connect::fields.trigger')),
+                TextColumn::make('request_data')
+                    ->label(__('connect::fields.request_data'))
+                    ->state(fn (ApiLog $record): string => self::jsonColumn($record->request_data))
+                    ->limit(120)
+                    ->tooltip(fn (ApiLog $record): ?string => ($json = self::jsonColumn($record->request_data, true)) !== '' ? $json : null),
+                TextColumn::make('response_data')
+                    ->label(__('connect::fields.response_data'))
+                    ->state(fn (ApiLog $record): string => self::jsonColumn($record->response_data))
+                    ->limit(120)
+                    ->tooltip(fn (ApiLog $record): ?string => ($json = self::jsonColumn($record->response_data, true)) !== '' ? $json : null),
             ])
             ->defaultSort('id', 'desc')
             ->actions([...static::getTableActions()])
@@ -174,6 +187,23 @@ class ApiLogResource extends Resource
                         return 'Error Message: '.$data['error_message'];
                     }),
             ]);
+    }
+
+    private static function jsonColumn(mixed $state, bool $pretty = false): string
+    {
+        if ($state === null || $state === '') {
+            return '';
+        }
+
+        $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
+
+        if ($pretty) {
+            $flags |= JSON_PRETTY_PRINT;
+        }
+
+        $json = json_encode($state, $flags);
+
+        return is_string($json) ? $json : '';
     }
 
     public static function getPages(): array

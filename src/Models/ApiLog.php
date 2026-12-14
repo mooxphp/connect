@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Moox\Connect\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Moox\Core\Entities\Items\Item\BaseItemModel;
 
-final class ApiLog extends Model
+final class ApiLog extends BaseItemModel
 {
+    use HasFactory;
+    use SoftDeletes;
+
     protected $fillable = [
         'api_connection_id',
         'endpoint_id',

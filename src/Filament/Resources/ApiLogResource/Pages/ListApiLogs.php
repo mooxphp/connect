@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Moox\Connect\Filament\Resources\ApiLogResource\Pages;
 
-use Filament\Resources\Pages\ListRecords;
-use Moox\Core\Traits\Base\BaseInListPage;
-use Moox\Core\Traits\Simple\SingleSimpleInListPage;
+use Moox\Connect\Filament\Resources\ApiLogResource;
+use Moox\Connect\Models\ApiLog;
+use Moox\Core\Entities\Items\Record\Pages\BaseListRecords;
+use Moox\Core\Traits\Tabs\HasListPageTabs;
 
-class ListApiLogs extends ListRecords
+class ListApiLogs extends BaseListRecords
 {
-    use BaseInListPage, SingleSimpleInListPage;
+    use HasListPageTabs;
 
-    protected static string $resource = \Moox\Connect\Filament\Resources\ApiLogResource::class;
+    protected static string $resource = ApiLogResource::class;
+
+    public function getTabs(): array
+    {
+        return $this->getDynamicTabs('api-log.tabs', ApiLog::class);
+    }
 }

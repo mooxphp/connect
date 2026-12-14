@@ -8,53 +8,28 @@ return [
             'label' => 'trans//core::core.all',
             'icon' => 'gmdi-filter-list',
             'query' => [
-            ],
-        ],
-        '0' => [
-            'label' => 'CRON',
-            'icon' => 'gmdi-filter-list',
-            'query' => [
                 [
-                    'field' => 'type',
+                    'field' => 'deleted_at',
                     'operator' => '=',
-                    'value' => 'CRON',
+                    'value' => null,
                 ],
+
             ],
         ],
-        '1' => [
-            'label' => 'USER',
+        'deleted' => [
+            'label' => 'trans//core::core.deleted',
             'icon' => 'gmdi-filter-list',
             'query' => [
                 [
-                    'field' => 'type',
-                    'operator' => '=',
-                    'value' => 'USER',
-                ],
-            ],
-        ],
-        '2' => [
-            'label' => 'WEBHOOK',
-            'icon' => 'gmdi-filter-list',
-            'query' => [
-                [
-                    'field' => 'type',
-                    'operator' => '=',
-                    'value' => 'WEBHOOK',
-                ],
-            ],
-        ],
-        '3' => [
-            'label' => 'SYSTEM',
-            'icon' => 'gmdi-filter-list',
-            'query' => [
-                [
-                    'field' => 'type',
-                    'operator' => '=',
-                    'value' => 'SYSTEM',
+                    'field' => 'deleted_at',
+                    'operator' => '!=',
+                    'value' => null,
                 ],
             ],
         ],
     ],
     'relations' => [],
     'taxonomies' => [],
+
+    'navigation_group' => 'trans//connect::api-log.navigation_group',
 ];

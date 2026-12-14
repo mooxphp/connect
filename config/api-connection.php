@@ -8,31 +8,28 @@ return [
             'label' => 'trans//core::core.all',
             'icon' => 'gmdi-filter-list',
             'query' => [
-            ],
-        ],
-        '0' => [
-            'label' => '1',
-            'icon' => 'gmdi-filter-list',
-            'query' => [
                 [
-                    'field' => 'type',
+                    'field' => 'deleted_at',
                     'operator' => '=',
-                    'value' => '1',
+                    'value' => null,
                 ],
+
             ],
         ],
-        '1' => [
-            'label' => '',
+        'deleted' => [
+            'label' => 'trans//core::core.deleted',
             'icon' => 'gmdi-filter-list',
             'query' => [
                 [
-                    'field' => 'type',
-                    'operator' => '=',
-                    'value' => '',
+                    'field' => 'deleted_at',
+                    'operator' => '!=',
+                    'value' => null,
                 ],
             ],
         ],
     ],
     'relations' => [],
     'taxonomies' => [],
+    'navigation_group' => 'trans//connect::api-connection.navigation_group',
+
 ];

@@ -4,13 +4,24 @@ declare(strict_types=1);
 
 namespace Moox\Connect\Filament\Resources\ApiEndpointResource\Pages;
 
-use Filament\Resources\Pages\ListRecords;
-use Moox\Core\Traits\Base\BaseInListPage;
-use Moox\Core\Traits\Simple\SingleSimpleInListPage;
+use Moox\Connect\Filament\Resources\ApiEndpointResource;
+use Moox\Connect\Models\ApiEndpoint;
+use Moox\Core\Entities\Items\Record\Pages\BaseListRecords;
+use Moox\Core\Traits\Tabs\HasListPageTabs;
 
-class ListApiEndpoints extends ListRecords
+class ListApiEndpoints extends BaseListRecords
 {
-    use BaseInListPage, SingleSimpleInListPage;
+    use HasListPageTabs;
 
-    protected static string $resource = \Moox\Connect\Filament\Resources\ApiEndpointResource::class;
+    protected static string $resource = ApiEndpointResource::class;
+
+    public function getTabs(): array
+    {
+        return $this->getDynamicTabs('api-endpoint.tabs', ApiEndpoint::class);
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return parent::getHeaderActions();
+    }
 }

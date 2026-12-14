@@ -4,14 +4,16 @@ declare(strict_types=1);
 
 namespace Moox\Connect\Filament\Resources;
 
-use Filament\Forms\Components\Grid;
+use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Forms\Components\KeyValue;
-use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Forms\Form;
-use Filament\Resources\Resource;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -19,16 +21,20 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Moox\Connect\Filament\Resources\ApiEndpointResource\Pages;
-use Moox\Core\Traits\Base\BaseInResource;
-use Moox\Core\Traits\Simple\SingleSimpleInResource;
+use Moox\Connect\Filament\Resources\ApiEndpointResource\RelationManagers\ApiImportRecordsRelationManager;
+use Moox\Connect\Jobs\PurgeEndpointImportRecordsJob;
+use Moox\Connect\Jobs\RunDetailForListJob;
+use Moox\Connect\Jobs\RunEndpointJob;
+use Moox\Connect\Models\ApiEndpoint;
+use Moox\Connect\Models\ApiImportRecord;
+use Moox\Connect\Support\JobStatusManager;
+use Moox\Core\Entities\Items\Item\BaseItemResource;
 
-class ApiEndpointResource extends Resource
+class ApiEndpointResource extends BaseItemResource
 {
-    use BaseInResource, SingleSimpleInResource;
+    protected static ?string $model = ApiEndpoint::class;
 
-    protected static ?string $model = \Moox\Connect\Models\ApiEndpoint::class;
-
-    protected static ?string $navigationIcon = 'heroicon-o-rectangle-stack';
+    protected static BackedEnum|string|null $navigationIcon = 'heroicon-o-rectangle-stack';
 
     public static function getModelLabel(): string
     {
@@ -52,7 +58,7 @@ class ApiEndpointResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return config('connect.navigation_group');
+        return config('api-endpoint.navigation_group');
     }
 
     public static function getNavigationSort(): ?int
@@ -60,10 +66,10 @@ class ApiEndpointResource extends Resource
         return config('connect.navigation_sort') + 1;
     }
 
-    public static function form(Form $form): Form
+    public static function form(Schema $form): Schema
     {
-        return $form->schema([
-            Grid::make(2)
+        return $form->components([
+            Grid::make()
                 ->schema([
                     Grid::make()
                         ->schema([
@@ -85,16 +91,61 @@ class ApiEndpointResource extends Resource
                                         ->maxLength(255)->required(),
                                     Toggle::make('direct_access')
                                         ->label(__('connect::fields.direct_access'))->required(),
+                                    Select::make('parent_endpoint_id')
+                                        ->label('Parent Endpoint (Liste)')
+                                        ->relationship('parentEndpoint', 'name')
+                                        ->searchable()
+                                        ->preload()
+                                        ->helperText('Optional: Dieser Endpoint ist ein Detail-Endpoint und nutzt IDs aus den ImportRecords eines Listen-Endpoints.'),
+                                    TextInput::make('list_item_path')
+                                        ->label('List Item Pfad')
+                                        ->placeholder('data.items')
+                                        ->helperText('For list endpoints: JSON path (dot notation) to the list items, e.g. data.items.'),
+                                    TextInput::make('list_id_key')
+                                        ->label('List Item ID Key')
+                                        ->placeholder('id')
+                                        ->helperText('Feldname innerhalb eines Items, das die ID enthält (z.B. id, Id, userId).'),
+                                    TextInput::make('route_param_key')
+                                        ->label('Route Param Key')
+                                        ->placeholder('id')
+                                        ->helperText('Name des Pfad-Parameters im Detail-Endpoint (z.B. {id} im Pfad /users/{id}).'),
+                                    TextInput::make('variable_key')
+                                        ->label('Variable Key')
+                                        ->placeholder('id')
+                                        ->helperText('Optional: Wenn die ID nicht im Pfad, sondern als Query-/Body-Variable gesendet werden soll, hier den Variablennamen eintragen.'),
+                                    TextInput::make('external_key_field')
+                                        ->label('External Key Field')
+                                        ->placeholder('Item.Id')
+                                        ->helperText('Optional JSON path on a list item stored as external_key on the import record, e.g. Item.Id.'),
+                                    Select::make('sync_mode')
+                                        ->label('Sync Mode')
+                                        ->options([
+                                            'append' => 'Append (nur upsert/insert, keine Deletes)',
+                                            'sync' => 'Sync (upsert + prune missing)',
+                                        ])
+                                        ->default('append')
+                                        ->helperText('Wenn "sync": nicht mehr vorhandene Datensätze (pro Scope) werden im Zielmodell gelöscht (SoftDelete falls vorhanden).'),
+                                    KeyValue::make('sync_scope_fields')
+                                        ->label('Sync Scope Fields')
+                                        ->helperText('Optional scope mapping for pruning: internal_field => external_payload_path, e.g. parent_id => Item.ParentId.'),
+                                    KeyValue::make('options')
+                                        ->label('Options')
+                                        ->helperText('Optionale JSON-Optionen pro Endpoint. Queue: queue, queue.tries, queue.timeout, queue.max_exceptions, queue.backoff, queue.retry_until_minutes, queue.overlap.release_after, queue.overlap.expire_buffer, queue.overlap.expire_min, queue.deadlock_retry.attempts, queue.deadlock_retry.delays_ms (überschreibt Connection/Config). Weitere Keys: tree.stop_on_http_error => true, sync.purge_after_days => 30, list_id_below => 100000, list_id_below_key => Id (Items mit dieser ID oder höher werden nicht geholt).'),
                                     KeyValue::make('variables')
-                                        ->label(__('connect::fields.variables')),
+                                        ->label(__('connect::fields.variables'))
+                                        ->helperText('Key-Value für Query-/Body-Parameter dieses Endpoints (z.B. ?page=1&limit=50 oder JSON-Body-Felder).'),
                                     KeyValue::make('response_map')
-                                        ->label(__('connect::fields.response_map')),
+                                        ->label(__('connect::fields.response_map'))
+                                        ->helperText('Beschreibt, wie Felder aus der API-Response auf interne Namen gemappt werden (z.B. data.items → items).'),
                                     KeyValue::make('expected_response')
-                                        ->label(__('connect::fields.expected_response'))->required(),
+                                        ->label(__('connect::fields.expected_response'))
+                                        ->helperText('Optionale Definition, welche Struktur/Felder die Response haben sollte (z.B. zur Validierung oder Doku).'),
                                     KeyValue::make('field_mappings')
-                                        ->label(__('connect::fields.field_mappings')),
+                                        ->label(__('connect::fields.field_mappings'))
+                                        ->helperText('Map API fields to destination model fields, e.g. external_id => id.'),
                                     KeyValue::make('transformers')
-                                        ->label(__('connect::fields.transformers')),
+                                        ->label(__('connect::fields.transformers'))
+                                        ->helperText('Optionale Transformationsregeln (z.B. Datumsformat, Typ-Konvertierungen) vor dem Import in deine Modelle.'),
                                     TextInput::make('lang_override')
                                         ->label(__('connect::fields.lang_override'))
                                         ->maxLength(255)->nullable(),
@@ -107,9 +158,9 @@ class ApiEndpointResource extends Resource
                                     TextInput::make('timeout')
                                         ->label(__('connect::fields.timeout'))
                                         ->numeric()->required(),
-                                ]),
+                                ])->columns(1)->columnSpan(2),
                         ])
-                        ->columnSpan(['lg' => 2]),
+                        ->columnSpan(2),
                     Grid::make()
                         ->schema([
                             Section::make()
@@ -125,9 +176,11 @@ class ApiEndpointResource extends Resource
                                         ->required(),
                                 ]),
                         ])
-                        ->columnSpan(['lg' => 1]),
+                        ->columns(1)
+                        ->columnSpan(1),
                 ])
-                ->columns(['lg' => 3]),
+                ->columns(3)
+                ->columnSpanFull(),
         ]);
     }
 
@@ -157,7 +210,38 @@ class ApiEndpointResource extends Resource
                     ->numeric(0)->label(__('connect::fields.timeout')),
             ])
             ->defaultSort('id', 'desc')
-            ->actions([...static::getTableActions()])
+            ->actions([
+                ...static::getTableActions(),
+                Action::make('run')
+                    ->label('Run')
+                    ->icon('heroicon-o-play')
+                    ->visible(fn (ApiEndpoint $record): bool => static::canRunEndpoint($record))
+                    ->action(function (ApiEndpoint $record): void {
+                        static::dispatchRunJob($record);
+
+                        Notification::make()
+                            ->title('Run gestartet')
+                            ->body(static::getRunNotificationBody($record))
+                            ->success()
+                            ->send();
+                    }),
+                Action::make('purgeImportRecords')
+                    ->label('Purge records')
+                    ->icon('heroicon-o-trash')
+                    ->color('danger')
+                    ->requiresConfirmation()
+                    ->modalHeading('Import-Records löschen?')
+                    ->modalDescription('Löscht alle Import-Records und Payload-Chunks dieses Endpoints unwiderruflich. Der Job läuft auf der Queue default.')
+                    ->action(function (ApiEndpoint $record): void {
+                        static::dispatchPurgeImportRecords($record);
+
+                        Notification::make()
+                            ->title('Purge gestartet')
+                            ->body("Endpoint #{$record->getKey()}: Löschen läuft auf der Queue default.")
+                            ->success()
+                            ->send();
+                    }),
+            ])
             ->bulkActions([...static::getBulkActions()])
             ->filters([
                 Filter::make('name')
@@ -254,6 +338,52 @@ class ApiEndpointResource extends Resource
             ]);
     }
 
+    protected static function dispatchPurgeImportRecords(ApiEndpoint $endpoint): void
+    {
+        $statuses = app(JobStatusManager::class);
+        $statusJobId = (string) str()->uuid();
+        $statuses->create($statusJobId);
+
+        PurgeEndpointImportRecordsJob::dispatch((int) $endpoint->getKey(), $statusJobId);
+    }
+
+    protected static function canRunEndpoint(ApiEndpoint $endpoint): bool
+    {
+        if (! empty($endpoint->parent_endpoint_id)
+            && empty($endpoint->direct_access)) {
+            $parentId = (int) $endpoint->parent_endpoint_id;
+
+            // Hide until the parent endpoint has produced at least one successful import record.
+            return ApiImportRecord::query()
+                ->where('api_endpoint_id', $parentId)
+                ->whereIn('status', ['fetched', 'update', 'processed', 'new'])
+                ->exists();
+        }
+
+        return $endpoint->direct_access
+            || ! empty($endpoint->parent_endpoint_id);
+    }
+
+    protected static function dispatchRunJob(ApiEndpoint $endpoint): void
+    {
+        if (! empty($endpoint->parent_endpoint_id)) {
+            RunDetailForListJob::dispatch($endpoint->id);
+
+            return;
+        }
+
+        RunEndpointJob::dispatch($endpoint->id);
+    }
+
+    protected static function getRunNotificationBody(ApiEndpoint $endpoint): string
+    {
+        if (! empty($endpoint->parent_endpoint_id)) {
+            return 'Job zum Ausfuehren der Detail-Requests wurde in die Queue gestellt.';
+        }
+
+        return 'Job zum Ausfuehren des Endpoints wurde in die Queue gestellt.';
+    }
+
     public static function getPages(): array
     {
         return [
@@ -261,6 +391,13 @@ class ApiEndpointResource extends Resource
             'create' => Pages\CreateApiEndpoint::route('/create'),
             'edit' => Pages\EditApiEndpoint::route('/{record}/edit'),
             'view' => Pages\ViewApiEndpoint::route('/{record}'),
+        ];
+    }
+
+    public static function getRelations(): array
+    {
+        return [
+            ApiImportRecordsRelationManager::class,
         ];
     }
 }
